@@ -14,11 +14,7 @@ use ratatui::{
     style::{Color, Style},
     widgets::{Block, Borders, Paragraph, Row, Table, TableState, Wrap},
 };
-use std::{
-    net::{IpAddr, Ipv4Addr},
-    sync::Arc,
-    thread,
-};
+use std::{net::IpAddr, sync::Arc, thread};
 use tokio::sync::Mutex;
 
 pub async fn run_tui(
@@ -89,9 +85,12 @@ pub async fn run_tui(
                             filters.ip_addr_input.pop();
                         }
                     }
-                    KeyCode::Enter => {
+                    KeyCode::Enter => 'enter: {
                         if !app.input_select {
-                            let func_num = filters.func_code_input.parse::<u8>().unwrap_or_default();
+                            let func_num = match filters.func_code_input.parse::<u8>(){
+                                Ok(num) => num,
+                                Err(_) => break 'enter,
+                            };
                             {
                                 let mut guard = state.lock().await;
 
@@ -102,7 +101,7 @@ pub async fn run_tui(
                         } else {
                             let ip = match filters.ip_addr_input.parse::<IpAddr>() {
                                 Ok(ip) => ip,
-                                Err(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                                Err(_) => break 'enter,
                             };
 
                             {
