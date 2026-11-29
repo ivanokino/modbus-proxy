@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 use std::{collections::VecDeque, env};
@@ -22,14 +22,14 @@ mod tui;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
 
-    let (timeout, port, is_meta_addr) = get_args(args);
+    let (timeout, s_addr, port, is_meta_addr) = get_args(args);
 
     let listener = if is_meta_addr {
         TcpListener::bind(format!("0.0.0.0:{}", port)).await?
     } else {
         TcpListener::bind(format!("127.0.0.1:{}", port)).await?
     };
-    let write_to_host_stream = TcpStream::connect("127.0.0.1:8081").await?;
+    let write_to_host_stream = TcpStream::connect(s_addr).await?;
 
     let write_to_host_stream = Arc::new(Mutex::new(write_to_host_stream));
 
@@ -102,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             return; // timeout expired or got incorrect data from the server
                         }
                     };
-                    let is_normal = check_response(&buff);
+                    let is_normal = check_response(&buff_resp);
                     if !is_normal {
                         return;
                     }
@@ -113,8 +113,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-fn get_args(args: Vec<String>) -> (u64, u16, bool) {
+fn get_args(args: Vec<String>) -> (u64, SocketAddr, u16, bool) {
     let mut timeout = 3;
+    let mut s_addr = "127.0.0.1:8081".parse::<SocketAddr>().unwrap();
     let mut port = 8080;
     let mut is_meta = false;
     let mut iter = args.into_iter();
@@ -126,10 +127,18 @@ fn get_args(args: Vec<String>) -> (u64, u16, bool) {
                     timeout = val.parse().unwrap_or(3);
                 };
             }
+            "-s" | "--server" => {
+                // BACKEND SERVER's PORT
+                if let Some(val) = iter.next()
+                    && let Ok(addr) = val.trim().parse::<SocketAddr>()
+                {
+                    s_addr = addr;
+                };
+            }
 
             "-p" | "--port" => {
                 if let Some(val) = iter.next() {
-                    port = val.parse().unwrap_or(3);
+                    port = val.parse().unwrap_or(8080);
                 };
             }
             "-m" | "--meta" => is_meta = true,
@@ -138,7 +147,7 @@ fn get_args(args: Vec<String>) -> (u64, u16, bool) {
         }
     }
 
-    (timeout, port, is_meta)
+    (timeout, s_addr, port, is_meta)
 }
 
 async fn handle(stream: &mut TcpStream, read_timeout: u64) -> Result<Vec<u8>, std::io::Error> {

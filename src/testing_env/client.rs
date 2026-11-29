@@ -58,7 +58,7 @@ fn get_args(args: Vec<String>) -> (u64, u16) {
 
             "-p" | "--port" => {
                 if let Some(val) = iter.next() {
-                    port = val.parse().unwrap_or(3);
+                    port = val.parse().unwrap_or(8080);
                 };
             }
 
