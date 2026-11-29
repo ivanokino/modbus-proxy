@@ -1,11 +1,11 @@
 #include <arpa/inet.h>
+#include <bits/getopt_core.h>
+#include <getopt.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-#define PORT 8081
 #define BUFFER_SIZE 2048
 
 struct __attribute__((packed)) modbus_tcp {
@@ -14,12 +14,23 @@ struct __attribute__((packed)) modbus_tcp {
   uint16_t lenght;      // numb of remaining gytes,
   uint8_t unit_id;      // slave/ server device addr
 };
+static struct option options[] = {
+    {"port", required_argument, 0, 'p'},
+    {0, 0, 0, 0},
+};
 
-int main() {
+int main(int argc, char *argv[]) {
+  unsigned short port = 8081;
+
+  int opt;
+  while ((opt = getopt_long(argc, argv, "p:", options, NULL)) != -1) {
+    if (opt == 'p') {
+      port = strtol(optarg, NULL, 10);
+    }
+  }
   char client_ip[16];
   int serv_d, new_socket;
   struct sockaddr_in address, addr_for_client;
-  int opt = 1;
   int addrlen = sizeof(addr_for_client);
   char buff[BUFFER_SIZE] = {0};
 
@@ -37,7 +48,7 @@ int main() {
   // setup address
   address.sin_family = AF_INET;         // ipv4
   address.sin_addr.s_addr = INADDR_ANY; // 0.0.0.0
-  address.sin_port = htons(PORT);
+  address.sin_port = htons(port);
 
   if (bind(serv_d, (struct sockaddr *)&address, sizeof(address)) < 0) {
     perror("bind() error");
@@ -71,9 +82,8 @@ int main() {
       uint16_t transaction_id = ntohs(header->transaction_id);
       uint16_t protocol_id = ntohs(header->protocol_id);
       uint16_t lenght = ntohs(header->lenght);
-      uint8_t unit_id =
-          header
-              ->unit_id; // dont need htons for header->unit_id cuz only 1 byte
+      uint8_t unit_id = header->unit_id; // dont need htons for
+                                         // header->unit_id cuz only 1 byte
 
       printf("PARSE:\ntrans_id: %d\nprot_id: %d\n lenght: %d\nunit_id: %d\n",
              transaction_id, protocol_id, lenght, unit_id);
