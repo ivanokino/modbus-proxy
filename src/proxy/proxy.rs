@@ -64,7 +64,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         let _ = run_tui(tui_state_clone, app).await;
     });
-    let log_file = log::open_log_file("logs")?;
+
+    let log_file = if is_file_log {
+        log::open_log_file("logs")?
+    } else if cfg!(windows) {
+        log::open_log_file("NUL")?
+    } else {
+        log::open_log_file("/dev/null")?
+    };
 
     loop {
         let (mut stream, client_addr) = listener.accept().await?;
