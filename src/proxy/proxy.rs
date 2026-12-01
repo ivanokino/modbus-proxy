@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +19,8 @@ use crate::tui::run_tui;
 #[path = "../tui.rs"]
 mod tui;
 
+mod log;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
@@ -30,6 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         TcpListener::bind(format!("127.0.0.1:{}", port)).await?
     };
     let write_to_host_stream = TcpStream::connect(s_addr).await?;
+    let host_addr = write_to_host_stream.peer_addr()?;
 
     let write_to_host_stream = Arc::new(Mutex::new(write_to_host_stream));
 
@@ -61,10 +65,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = run_tui(tui_state_clone, app).await;
     });
 
+    let log_file = log::open_log_file("logs")?;
     loop {
-        let (mut stream, peer) = listener.accept().await?;
+        let (mut stream, client_addr) = listener.accept().await?;
         let host_clone = Arc::clone(&write_to_host_stream);
-
+        let mut log_file = File::try_clone(&log_file)?;
         let proxy_state = Arc::clone(&proxy_state_main);
 
         let tx = tx.clone();
@@ -73,23 +78,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let buff = match handle(&mut stream, timeout).await {
                     Ok(x) => x,
                     Err(_) => {
+                        log::write_bad_log_client(client_addr, &mut log_file);
                         return; // timeout expired or got incorrect data from client
                     }
                 };
 
-                let is_normal = check_request(&buff, &proxy_state, peer.ip()).await;
+                let is_normal = check_request(&buff, &proxy_state, client_addr.ip()).await;
 
                 if !is_normal {
+                    log::write_bad_log_client(client_addr, &mut log_file);
                     _ = stream.shutdown().await;
+
                     return;
 
                 // IF REQUEST NORMAL
                 } else {
                     let log = ModBusLog {
                         header: parse_header(&buff),
-                        peer,
+                        peer: client_addr,
                         func_code: buff[7],
                     };
+                    log::write_log(&log, &mut log_file);
                     let _ = tx.send(log).await; // SEND HEADER LOG TO TUI 
 
                     let mut guard = host_clone.lock().await;
@@ -99,11 +108,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let buff_resp = match handle(&mut guard, timeout).await {
                         Ok(x) => x,
                         Err(_) => {
+                            log::write_bad_log_client_server(host_addr, &mut log_file);
                             return; // timeout expired or got incorrect data from the server
                         }
                     };
                     let is_normal = check_response(&buff_resp);
                     if !is_normal {
+                        log::write_bad_log_client_server(host_addr, &mut log_file);
                         return;
                     }
                     let _ = stream.write_all(&buff_resp).await;

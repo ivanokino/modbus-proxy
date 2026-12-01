@@ -1,7 +1,7 @@
 *.o
 *.d
 *.o.d
-
+logs
 /proxy
 /server
 /client
