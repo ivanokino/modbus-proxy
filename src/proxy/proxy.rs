@@ -25,7 +25,7 @@ mod log;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
 
-    let (timeout, s_addr, port, is_meta_addr) = get_args(args);
+    let (timeout, s_addr, port, is_meta_addr, is_file_log) = get_args(args);
 
     let listener = if is_meta_addr {
         TcpListener::bind(format!("0.0.0.0:{}", port)).await?
@@ -64,8 +64,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         let _ = run_tui(tui_state_clone, app).await;
     });
-
     let log_file = log::open_log_file("logs")?;
+
     loop {
         let (mut stream, client_addr) = listener.accept().await?;
         let host_clone = Arc::clone(&write_to_host_stream);
@@ -78,7 +78,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let buff = match handle(&mut stream, timeout).await {
                     Ok(x) => x,
                     Err(_) => {
-                        log::write_bad_log_client(client_addr, &mut log_file);
+                        if is_file_log {
+                            log::write_bad_log_client(client_addr, &mut log_file);
+                        }
                         return; // timeout expired or got incorrect data from client
                     }
                 };
@@ -86,7 +88,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let is_normal = check_request(&buff, &proxy_state, client_addr.ip()).await;
 
                 if !is_normal {
-                    log::write_bad_log_client(client_addr, &mut log_file);
+                    if is_file_log {
+                        log::write_bad_log_client(client_addr, &mut log_file);
+                    }
                     _ = stream.shutdown().await;
 
                     return;
@@ -98,7 +102,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         peer: client_addr,
                         func_code: buff[7],
                     };
-                    log::write_log(&log, &mut log_file);
+                    if is_file_log {
+                        log::write_log(&log, &mut log_file);
+                    }
                     let _ = tx.send(log).await; // SEND HEADER LOG TO TUI 
 
                     let mut guard = host_clone.lock().await;
@@ -108,13 +114,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let buff_resp = match handle(&mut guard, timeout).await {
                         Ok(x) => x,
                         Err(_) => {
-                            log::write_bad_log_client_server(host_addr, &mut log_file);
+                            if is_file_log {
+                                log::write_bad_log_client_server(host_addr, &mut log_file);
+                            }
                             return; // timeout expired or got incorrect data from the server
                         }
                     };
                     let is_normal = check_response(&buff_resp);
                     if !is_normal {
-                        log::write_bad_log_client_server(host_addr, &mut log_file);
+                        if is_file_log {
+                            log::write_bad_log_client_server(host_addr, &mut log_file);
+                        }
                         return;
                     }
                     let _ = stream.write_all(&buff_resp).await;
@@ -124,13 +134,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-fn get_args(args: Vec<String>) -> (u64, SocketAddr, u16, bool) {
+fn get_args(args: Vec<String>) -> (u64, SocketAddr, u16, bool, bool) {
     let mut timeout = 3;
     let mut s_addr = "127.0.0.1:8081".parse::<SocketAddr>().unwrap();
     let mut port = 8080;
     let mut is_meta = false;
     let mut iter = args.into_iter();
-
+    let mut is_file_log = false;
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "-t" | "--timeout" => {
@@ -154,11 +164,12 @@ fn get_args(args: Vec<String>) -> (u64, SocketAddr, u16, bool) {
             }
             "-m" | "--meta" => is_meta = true,
 
+            "-l" | "--log" => is_file_log = true,
             _ => (),
         }
     }
 
-    (timeout, s_addr, port, is_meta)
+    (timeout, s_addr, port, is_meta, is_file_log)
 }
 
 async fn handle(stream: &mut TcpStream, read_timeout: u64) -> Result<Vec<u8>, std::io::Error> {
